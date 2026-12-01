@@ -3,44 +3,14 @@
 // A interpretação natural usa Gemini para entender a frase e TBCA para
 // substituir estimativas quando há correspondência confiável.
 
-import { supabase } from './supabase.js';
+import { apiRequest } from './api.js';
 import { resolveTBCAFood } from './foods.js';
 
 const ENDPOINT = '/api/gemini';
 const IMAGE_ENDPOINT = '/api/food-image';
 const MEAL_SUGGESTIONS_ENDPOINT = '/api/meal-suggestions';
 
-let _cachedToken = null;
-let _cachedTokenExp = 0;
-
-async function getAccessToken() {
-  const now = Date.now();
-  if (_cachedToken && now < _cachedTokenExp) return _cachedToken;
-  const { data } = await supabase.auth.getSession();
-  const session = data?.session;
-  if (!session?.access_token) throw new Error('Não autenticado');
-  _cachedToken = session.access_token;
-  _cachedTokenExp = (session.expires_at || 0) * 1000 - 30_000;
-  return _cachedToken;
-}
-
-async function request(endpoint, body, { signal } = {}) {
-  const token = await getAccessToken();
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
-    signal,
-  });
-  let json = null;
-  try { json = await res.json(); } catch {}
-  if (!res.ok || !json?.ok) {
-    const err = new Error(json?.error || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return json.data;
-}
+const request = (endpoint, body, { signal } = {}) => apiRequest(endpoint, { body, signal });
 
 const post = (body, options) => request(ENDPOINT, body, options);
 const postImage = (body, options) => request(IMAGE_ENDPOINT, body, options);

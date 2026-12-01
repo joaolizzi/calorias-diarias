@@ -40,7 +40,10 @@ export async function authenticate(req) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { error: 'Servidor sem Supabase configurado', status: 500 };
   const token = match[1].trim();
   const { data, error } = await userClient().auth.getUser(token);
-  if (error || !data?.user) return { error: 'Sessão inválida', status: 401 };
+  if (error || !data?.user) {
+    console.warn('[auth] token recusado:', error?.status || '', error?.code || '', error?.message || 'sem usuário');
+    return { error: 'Sessão inválida', status: 401 };
+  }
   return { user: data.user, token, isAnonymous: Boolean(data.user.is_anonymous) };
 }
 

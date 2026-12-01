@@ -39,7 +39,10 @@ export default async function handler(req, res) {
     realtime: { enabled: false },
   });
   const { data: authData, error: authError } = await publicClient.auth.getUser(match[1]);
-  if (authError || !authData?.user) return send(res, 401, { ok: false, error: 'Sessão inválida' });
+  if (authError || !authData?.user) {
+    console.warn('[admin] token recusado:', authError?.code || '', authError?.message || 'sem usuário');
+    return send(res, 401, { ok: false, error: 'Sessão inválida' });
+  }
 
   // Admin = role 'admin' em app_metadata (só o servidor/service role altera)
   // ou o e-mail configurado, desde que confirmado.

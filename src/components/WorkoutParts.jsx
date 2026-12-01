@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
 import Icon from './Icon.jsx';
-import { supabase } from '../lib/supabase.js';
+import { apiRequest } from '../lib/api.js';
 import { findExerciseByName } from '../lib/workouts.js';
 import { parseWorkoutText } from '../lib/workoutParser.js';
 
@@ -155,15 +155,10 @@ export function ImportWorkoutModal({ catalog, onImport, onClose }) {
         const local = parseWorkoutText(text);
         if (local) { onImport(local, catalog); return; }
       }
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData?.session?.access_token;
-      if (!token) throw new Error('Sessão expirada. Entre novamente no aplicativo.');
       const body = { intent: 'workout_import', text: prepareWorkoutText(text) };
       if (importImage) body.image = importImage;
-      const response = await fetch('/api/gemini', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.ok) throw new Error(payload.error || 'Não foi possível interpretar o treino.');
-      onImport(payload.data, catalog);
+      const data = await apiRequest('/api/gemini', { body });
+      onImport(data, catalog);
     } catch (e) {
       setError(e?.message || 'Falha ao importar treino.');
     } finally { setBusy(false); }

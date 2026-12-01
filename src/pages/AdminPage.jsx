@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import ProfessionalHeader from '../components/ProfessionalHeader.jsx';
 import Icon from '../components/Icon.jsx';
-import { supabase } from '../lib/supabase.js';
+import { apiRequest } from '../lib/api.js';
 import { toast } from '../components/Toast.jsx';
 
 const labels = { lose: 'Perder peso', maintain: 'Manter peso', gain: 'Ganhar massa', not_set: 'Sem objetivo' };
@@ -9,7 +9,7 @@ function formatDate(value) { if (!value) return '—'; return new Date(value).to
 
 export default function AdminPage({ theme, setTheme }) {
   const [data, setData] = useState(null); const [loading, setLoading] = useState(true);
-  const load = async () => { setLoading(true); try { const { data: sessionData } = await supabase.auth.getSession(); const token = sessionData.session?.access_token; if (!token) throw new Error('Sessão expirada'); const response = await fetch('/api/admin', { headers: { Authorization: `Bearer ${token}` } }); const payload = await response.json(); if (!response.ok || !payload.ok) throw new Error(payload.error || 'Acesso negado'); setData(payload.data); } catch (error) { setData(null); toast(error.message || 'Não foi possível carregar o painel admin', { type: 'error' }); } finally { setLoading(false); } };
+  const load = async () => { setLoading(true); try { setData(await apiRequest('/api/admin', { method: 'GET' })); } catch (error) { setData(null); toast(error.message || 'Não foi possível carregar o painel admin', { type: 'error' }); } finally { setLoading(false); } };
   useEffect(() => { load(); }, []);
   const shell = (content) => (
     <div className="app-shell">
