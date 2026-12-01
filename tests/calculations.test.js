@@ -45,3 +45,12 @@ describe('macros', () => {
       .toEqual({ grams: 150, kcal: 195, protein: 3.8, carbs: 42, fat: 0.5 });
   });
 });
+
+describe('rescaleEntry', async () => {
+  const { rescaleEntry } = await import('../src/lib/macros.js');
+  it('escala kcal e macros proporcionalmente à nova porção', () => {
+    const entry = { grams: 100, kcal: 130, protein_g: 2.5, carbs_g: 28, fat_g: 0.3 };
+    expect(rescaleEntry(entry, 200)).toEqual({ grams: 200, kcal: 260, protein: 5, carbs: 56, fat: 0.6 });
+    expect(rescaleEntry(entry, 50)).toEqual({ grams: 50, kcal: 65, protein: 1.3, carbs: 14, fat: 0.2 });
+  });
+});

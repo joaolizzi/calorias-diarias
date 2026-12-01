@@ -101,6 +101,19 @@ export const addFood = async (userId, day, { meal, name, kcal, grams, protein = 
   if (error) throw error;
 };
 
+export const updateFood = async (userId, id, { meal, name, kcal, grams, protein = 0, carbs = 0, fat = 0 }) => {
+  const updates = {
+    meal,
+    name: String(name || '').trim().slice(0, 120),
+    kcal: Math.max(0, Math.round(Number(kcal) || 0)),
+    grams: grams == null || grams === '' ? null : Math.max(1, Math.round(Number(grams) || 0)),
+    protein_g: Math.max(0, Math.round((Number(protein) || 0) * 10) / 10),
+    carbs_g: Math.max(0, Math.round((Number(carbs) || 0) * 10) / 10),
+    fat_g: Math.max(0, Math.round((Number(fat) || 0) * 10) / 10),
+  };
+  const { error } = await supabase.from('food_entries').update(updates).eq('id', id).eq('user_id', userId);
+  if (error) throw error;
+};
 export const deleteFood = async (id) => { const { error } = await supabase.from('food_entries').delete().eq('id', id); if (error) throw error; };
 export const clearFoodMeal = async (userId, day, meal) => { const { error } = await supabase.from('food_entries').delete().eq('user_id', userId).eq('day', day).eq('meal', meal); if (error) throw error; };
 

@@ -59,3 +59,8 @@ export function nutritionForGrams(item, grams) {
     fat: scaleExisting(item?.fat),
   };
 }
+
+/** Recalcula um registro salvo para uma nova porção, proporcional à porção original. */
+export function rescaleEntry(entry, grams) {
+  return nutritionForGrams({ grams: entry?.grams, kcal: entry?.kcal, ...entryMacros(entry) }, grams);
+}

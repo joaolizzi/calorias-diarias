@@ -6,6 +6,7 @@ import { entryMacros, sumMacros } from '../lib/macros.js';
 import { toast } from './Toast.jsx';
 import FoodSearch from './FoodSearch.jsx';
 import AddFoodModal from './AddFoodModal.jsx';
+import EditFoodModal from './EditFoodModal.jsx';
 import Icon from './Icon.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import { fmtNum, fmtInt } from './format.js';
@@ -36,6 +37,7 @@ export default function FoodSection({ meal, entries, onChange, initialAction = n
   const [confirmClear, setConfirmClear] = useState(false);
   const [showNatural, setShowNatural] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  const [editing, setEditing] = useState(null);
 
   useEffect(() => {
     if (initialAction === 'natural') setShowNatural(true);
@@ -97,6 +99,9 @@ export default function FoodSection({ meal, entries, onChange, initialAction = n
                 </div>
                 <SourceChip source={e.source} />
                 <span className="food-item-kcal num">{fmtInt(e.kcal)} kcal</span>
+                <button type="button" className="icon-btn" onClick={() => setEditing(e)} title={`Editar ${e.name}`} aria-label={`Editar ${e.name}`}>
+                  <Icon name="pencil" size={18} />
+                </button>
                 <button type="button" className="icon-btn" onClick={() => remove(e.id)} title={`Remover ${e.name}`} aria-label={`Remover ${e.name}`}>
                   <Icon name="trash" size={18} />
                 </button>
@@ -124,6 +129,7 @@ export default function FoodSection({ meal, entries, onChange, initialAction = n
           onCancel={() => setConfirmClear(false)}
         />
       )}
+      {editing && <EditFoodModal entry={editing} onClose={() => setEditing(null)} onSaved={onChange} />}
       {modalItem && <AddFoodModal item={modalItem} meal={meal} onClose={() => setModalItem(null)} onSaved={onChange} />}
       {showManual && <AddFoodModal item={null} meal={meal} onClose={() => setShowManual(false)} onSaved={onChange} />}
       <Suspense fallback={null}>

@@ -197,6 +197,7 @@ button.meal-head:hover { background: var(--surface-2); }
 .food-item-name { font-size: var(--fs-base); font-weight: var(--fw-medium); }
 .food-item-meta { font-size: var(--fs-sm); color: var(--muted); }
 .food-item-kcal { margin-left: auto; min-width: 76px; text-align: right; font-size: var(--fs-base); font-weight: var(--fw-semibold); }
+.food-items li .icon-btn + .icon-btn { margin-left: -8px; }
 .meal-empty { padding: 4px 0 8px; color: var(--muted); font-size: var(--fs-ui); }
 
 /* Total: régua grossa entre os itens e o total, como no rótulo */
