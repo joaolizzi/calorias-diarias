@@ -12,6 +12,9 @@
 .auth-toggle { text-align: center; color: var(--text-2); font-size: var(--fs-ui); }
 .auth-toggle button { min-height: var(--tap); padding: 0 4px; border: 0; background: transparent; color: var(--accent-text); font-weight: var(--fw-medium); cursor: pointer; }
 .auth-toggle button:hover { text-decoration: underline; }
+.auth-forgot { justify-self: end; min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--accent-text); font-size: var(--fs-sm); cursor: pointer; }
+.auth-forgot:hover { text-decoration: underline; }
+.auth-info { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--text-2); font-size: var(--fs-ui); }
 .auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: var(--fs-ui); }
 .auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .auth-footnote { color: var(--muted); font-size: var(--fs-sm); text-align: center; }

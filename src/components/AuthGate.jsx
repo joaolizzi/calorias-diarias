@@ -2,24 +2,42 @@ import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import NutrixLogo from './NutrixLogo.jsx';
 
+// Mensagens comuns do Supabase Auth em português.
+function translateAuthError(message = '') {
+  if (/invalid login credentials/i.test(message)) return 'E-mail ou senha incorretos.';
+  if (/email not confirmed/i.test(message)) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+  if (/user already registered/i.test(message)) return 'Esse e-mail já tem conta. Entre ou use "Esqueci minha senha".';
+  if (/rate limit|too many/i.test(message)) return 'Muitas tentativas. Aguarde um pouco e tente de novo.';
+  if (/password should be at least/i.test(message)) return 'A senha precisa ter pelo menos 6 caracteres.';
+  return message;
+}
+
+const TITLES = { login: 'Entre na sua conta', signup: 'Crie sua conta', forgot: 'Recuperar senha' };
+
 export default function AuthGate() {
-  const { signIn, signUp, signInAnonymously } = useAuth();
+  const { signIn, signUp, signInAnonymously, requestPasswordReset } = useAuth();
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [guestBusy, setGuestBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [info, setInfo] = useState('');
+  const switchMode = (next) => { setMode(next); setErr(''); setInfo(''); };
 
   const submit = async (e) => {
     e.preventDefault();
     setErr('');
     setBusy(true);
+    setInfo('');
     try {
-      if (mode === 'login') await signIn(email, password);
+      if (mode === 'forgot') {
+        await requestPasswordReset(email.trim());
+        setInfo(`Se existir uma conta com ${email.trim()}, enviamos um link para criar uma nova senha. Confira também o spam.`);
+      } else if (mode === 'login') await signIn(email, password);
       else await signUp(email, password);
     } catch (e) {
-      setErr(e?.message || 'Falha ao autenticar');
+      setErr(translateAuthError(e?.message) || 'Falha ao autenticar');
     } finally {
       setBusy(false);
     }
@@ -46,8 +64,8 @@ export default function AuthGate() {
         </div>
 
         <div className="auth-copy">
-          <h1 id="auth-title">{mode === 'login' ? 'Entre na sua conta' : 'Crie sua conta'}</h1>
-          <p>Acompanhe calorias, água, refeições e treinos em um só lugar.</p>
+          <h1 id="auth-title">{TITLES[mode]}</h1>
+          <p>{mode === 'forgot' ? 'Informe seu e-mail e enviaremos um link para criar uma nova senha.' : 'Acompanhe calorias, água, refeições e treinos em um só lugar.'}</p>
         </div>
 
         <form className="auth-form" onSubmit={submit}>
@@ -56,23 +74,31 @@ export default function AuthGate() {
             <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder="seu@email.com" />
           </div>
 
-          <div className="field">
-            <label htmlFor="password">Senha</label>
-            <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Mínimo de 6 caracteres" />
-          </div>
+          {mode !== 'forgot' && (
+            <div className="field">
+              <label htmlFor="password">Senha</label>
+              <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Mínimo de 6 caracteres" />
+              {mode === 'login' && (
+                <button type="button" className="auth-forgot" onClick={() => switchMode('forgot')}>Esqueci minha senha</button>
+              )}
+            </div>
+          )}
 
           {err && <div className="err" role="alert">{err}</div>}
+          {info && <div className="auth-info" role="status">{info}</div>}
 
           <button className="btn primary auth-submit" type="submit" disabled={busy || guestBusy}>
-            {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : 'Criar conta'}
+            {busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : mode === 'signup' ? 'Criar conta' : 'Enviar link'}
           </button>
         </form>
 
         <p className="auth-toggle">
           {mode === 'login' ? (
-            <>Ainda não tem conta? <button type="button" onClick={() => setMode('signup')}>Criar conta</button></>
+            <>Ainda não tem conta? <button type="button" onClick={() => switchMode('signup')}>Criar conta</button></>
+          ) : mode === 'signup' ? (
+            <>Já tem conta? <button type="button" onClick={() => switchMode('login')}>Entrar</button></>
           ) : (
-            <>Já tem conta? <button type="button" onClick={() => setMode('login')}>Entrar</button></>
+            <>Lembrou a senha? <button type="button" onClick={() => switchMode('login')}>Voltar para entrar</button></>
           )}
         </p>
 

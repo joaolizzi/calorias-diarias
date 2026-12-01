@@ -7,6 +7,8 @@ const AuthCtx = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  // true quando o usuário chegou pelo link de "esqueci minha senha".
+  const [recoveringPassword, setRecoveringPassword] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -26,7 +28,8 @@ export function AuthProvider({ children }) {
       setLoading(false);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setRecoveringPassword(true);
       const u = session?.user || null;
       setUser(u);
       if (u) {
@@ -43,6 +46,30 @@ export function AuthProvider({ children }) {
   const value = {
     user,
     loading,
+    isAnonymous: Boolean(user?.is_anonymous),
+    recoveringPassword,
+    finishPasswordRecovery: () => setRecoveringPassword(false),
+    requestPasswordReset: async (email) => {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/` });
+      if (error) throw error;
+    },
+    updatePassword: async (password) => {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+    },
+    // Conta de visitante -> conta com e-mail (mantém o mesmo id e todos os dados).
+    // Retorna { needsConfirmation } quando o Supabase exige confirmar o e-mail antes.
+    upgradeAnonymousAccount: async (email, password) => {
+      const { data, error } = await supabase.auth.updateUser({ email }, { emailRedirectTo: `${window.location.origin}/` });
+      if (error) throw error;
+      const confirmed = data?.user?.email && data.user.email.toLowerCase() === email.toLowerCase() && data.user.email_confirmed_at;
+      if (!confirmed) return { needsConfirmation: true };
+      const { error: passwordError } = await supabase.auth.updateUser({ password });
+      if (passwordError) throw passwordError;
+      const { data: fresh } = await supabase.auth.getUser();
+      if (fresh?.user) setUser(fresh.user);
+      return { needsConfirmation: false };
+    },
     signIn: async (email, password) => {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;

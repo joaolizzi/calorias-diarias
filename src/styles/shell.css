@@ -81,6 +81,8 @@
   font-weight: var(--fw-semibold);
 }
 .sidebar-account-copy { flex: 1; min-width: 0; display: grid; }
+.sidebar-account-btn { padding: 4px 0; border: 0; background: transparent; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.sidebar-account-btn:hover strong { color: var(--text); }
 .sidebar-account-copy strong { font-size: var(--fs-ui); font-weight: var(--fw-regular); color: var(--text-2); }
 .sidebar-account-copy small { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

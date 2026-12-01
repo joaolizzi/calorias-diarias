@@ -4,6 +4,8 @@ import { useAuth } from '../contexts/AuthContext.jsx';
 import AppearanceMenu from './AppearanceMenu.jsx';
 import NutrixLogo from './NutrixLogo.jsx';
 import Icon from './Icon.jsx';
+import AccountModal from './AccountModal.jsx';
+import ConfirmDialog from './ConfirmDialog.jsx';
 
 const ADMIN_EMAIL = String(import.meta.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase();
 
@@ -20,9 +22,13 @@ const NAV_ITEMS = [
 const TAB_ITEMS = ['today', 'history', 'ai'];
 
 export default function ProfessionalHeader({ theme, setTheme }) {
-  const { user, signOut } = useAuth();
+  const { user, signOut, isAnonymous } = useAuth();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [confirmGuestExit, setConfirmGuestExit] = useState(false);
+  // Visitante que sai perde os dados: pede confirmação antes.
+  const handleSignOut = () => (isAnonymous ? setConfirmGuestExit(true) : signOut());
 
   const isAdmin = Boolean(user?.email && ADMIN_EMAIL && user.email.toLowerCase() === ADMIN_EMAIL);
 
@@ -112,10 +118,15 @@ export default function ProfessionalHeader({ theme, setTheme }) {
 
         <div className="sidebar-foot">
           <AppearanceMenu theme={theme} setTheme={setTheme} />
+          {isAnonymous && (
+            <button type="button" className="guest-pill" onClick={() => setAccountOpen(true)}>Visitante · salvar minha conta</button>
+          )}
           <div className="sidebar-account">
             <span className="avatar" aria-hidden="true">{emailInitial}</span>
-            <span className="sidebar-account-copy"><strong>Minha conta</strong><small title={user.email}>{user.email}</small></span>
-            <button type="button" className="icon-btn" onClick={() => signOut()} title="Sair" aria-label="Sair">
+            <button type="button" className="sidebar-account-copy sidebar-account-btn" onClick={() => setAccountOpen(true)} aria-label="Abrir minha conta">
+              <strong>Minha conta</strong><small title={user.email || 'Visitante'}>{user.email || 'Visitante'}</small>
+            </button>
+            <button type="button" className="icon-btn" onClick={handleSignOut} title="Sair" aria-label="Sair">
               <Icon name="logout" size={18} />
             </button>
           </div>
@@ -143,6 +154,17 @@ export default function ProfessionalHeader({ theme, setTheme }) {
           <span>Mais</span>
         </button>
       </nav>
+
+      {accountOpen && <AccountModal onClose={() => setAccountOpen(false)} />}
+      {confirmGuestExit && (
+        <ConfirmDialog
+          title="Sair da conta de visitante?"
+          message="Seus registros de visitante serão perdidos e não dá para recuperar. Para mantê-los, salve sua conta com um e-mail antes de sair."
+          confirmLabel="Sair e perder dados"
+          onCancel={() => setConfirmGuestExit(false)}
+          onConfirm={() => { setConfirmGuestExit(false); signOut(); }}
+        />
+      )}
     </>
   );
 }

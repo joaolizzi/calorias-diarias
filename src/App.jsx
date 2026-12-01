@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext.jsx';
 import { getProfile } from './lib/supabase.js';
 import AuthGate from './components/AuthGate.jsx';
 import Toast from './components/Toast.jsx';
+import PasswordRecovery from './components/PasswordRecovery.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 
 // Dashboard fica no bundle principal (rota inicial). As demais carregam sob demanda.
@@ -37,10 +38,10 @@ function ThemeProvider({ children }) {
 }
 
 function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, recoveringPassword } = useAuth();
   if (loading) return <div className="route-loading">Carregando…</div>;
   if (!user) return <AuthGate />;
-  return children;
+  return <>{children}{recoveringPassword && <PasswordRecovery />}</>;
 }
 
 function ProfileGate({ children }) {

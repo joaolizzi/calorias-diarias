@@ -145,3 +145,10 @@
 .confirm-text { margin-top: 4px; color: var(--text-2); font-size: var(--fs-base); line-height: 1.5; }
 .btn.danger-solid { background: var(--danger); border-color: var(--danger); color: var(--bg); font-weight: var(--fw-semibold); }
 .btn.danger-solid:hover:not(:disabled) { background: var(--danger); filter: brightness(1.08); }
+
+/* Minha conta / recuperação de senha */
+.account-section { display: grid; gap: var(--sp-4); }
+.account-section p { color: var(--text-2); }
+.account-section .btn { min-height: 44px; }
+.guest-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--warn); border-radius: 999px; background: transparent; color: var(--warn); font-size: var(--fs-sm); cursor: pointer; }
+.guest-pill:hover { background: color-mix(in srgb, var(--warn) 10%, transparent); }
