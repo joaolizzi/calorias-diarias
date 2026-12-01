@@ -117,6 +117,7 @@ input[type='number'] { font-variant-numeric: tabular-nums; }
 .custom input { flex: 1; min-width: 0; }
 
 .err { color: var(--danger); font-size: var(--fs-ui); }
+.offline-note { color: var(--warn); font-size: var(--fs-ui); }
 
 /* ---------- Cartões e blocos ---------- */
 .card {

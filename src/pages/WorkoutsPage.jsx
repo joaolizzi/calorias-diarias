@@ -8,11 +8,11 @@ import { supabase } from '../lib/supabase.js';
 import {
   WORKOUT_PLAN_DAYS,
   emptyWorkoutPlan,
-  getExerciseCatalog,
-  getWorkoutPlan,
+  buildExerciseCatalog,
+  loadWorkoutData,
   saveWorkoutPlan,
   localizeExerciseName,
-  addCustomExercise,
+  createCustomExercise,
   findExerciseByName,
   matchExercise,
 } from '../lib/workouts.js';
@@ -239,6 +239,8 @@ export default function WorkoutsPage({ theme, setTheme }) {
   const [days, setDays] = useState(emptyWorkoutPlan);
   const [activeDay, setActiveDay] = useState('monday');
   const [catalog, setCatalog] = useState([]);
+  const [customExercises, setCustomExercises] = useState([]);
+  const [offline, setOffline] = useState(false);
   const [picker, setPicker] = useState(false);
   const [importer, setImporter] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -250,8 +252,14 @@ export default function WorkoutsPage({ theme, setTheme }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getExerciseCatalog(), getWorkoutPlan(user.id)])
-      .then(([exerciseCatalog, plan]) => { if (active) { setCatalog(exerciseCatalog); setDays(plan); } })
+    loadWorkoutData(user.id)
+      .then(({ plan, customExercises: custom, offline: isOffline }) => {
+        if (!active) return;
+        setCustomExercises(custom);
+        setCatalog(buildExerciseCatalog(custom));
+        setDays(plan);
+        setOffline(isOffline);
+      })
       .catch((e) => { if (active) setError(`Não foi possível carregar seus treinos: ${e?.message || 'erro no Supabase'}`); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -268,8 +276,10 @@ export default function WorkoutsPage({ theme, setTheme }) {
     updateDay({ exercises: [...currentDay.exercises, { ...exercise, notes: '', sets: [makeSet(), makeSet(), makeSet()] }] });
   };
   const createExercise = (data) => {
-    const exercise = addCustomExercise(data);
+    const exercise = createCustomExercise(data);
+    setCustomExercises((previous) => [exercise, ...previous]);
     setCatalog((previous) => [exercise, ...previous]);
+    setSavedAt(null);
     addExercise(exercise);
   };
   const removeExercise = (index) => updateDay({ exercises: currentDay.exercises.filter((_, i) => i !== index) });
@@ -298,7 +308,7 @@ export default function WorkoutsPage({ theme, setTheme }) {
 
   const save = async () => {
     setSaving(true); setError('');
-    try { await saveWorkoutPlan(user.id, clone(days)); setSavedAt(new Date()); }
+    try { await saveWorkoutPlan(user.id, clone(days), customExercises); setSavedAt(new Date()); setOffline(false); }
     catch (e) { setError(`Não foi possível salvar: ${e?.message || 'verifique o Supabase.'}`); }
     finally { setSaving(false); }
   };
@@ -310,7 +320,7 @@ export default function WorkoutsPage({ theme, setTheme }) {
     const next = scope === 'week' ? empty : { ...days, [activeDay]: empty[activeDay] };
     setClearing(true); setError('');
     try {
-      await saveWorkoutPlan(user.id, clone(next));
+      await saveWorkoutPlan(user.id, clone(next), customExercises);
       setDays(next);
       if (scope === 'week') setActiveDay('monday');
       setSavedAt(new Date());
@@ -351,6 +361,7 @@ export default function WorkoutsPage({ theme, setTheme }) {
           </header>
 
           {error && <div className="card err" role="alert">{error}</div>}
+          {offline && !error && <div className="card offline-note" role="status">Sem conexão: mostrando a última versão salva neste aparelho. Salve quando a internet voltar.</div>}
           {savedAt && <div className="workout-saved" role="status">Salvo às {savedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>}
 
           <div className="workout-day-tabs" role="group" aria-label="Dia da semana">

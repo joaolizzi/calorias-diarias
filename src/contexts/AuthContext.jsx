@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase, ensureProfile } from '../lib/supabase.js';
+import { clearWorkoutCache } from '../lib/workoutCache.js';
 
 const AuthCtx = createContext(null);
 
@@ -57,6 +58,7 @@ export function AuthProvider({ children }) {
     signOut: async () => {
       const { error } = await supabase.auth.signOut();
       if (error) throw error;
+      clearWorkoutCache();
     },
   };
 

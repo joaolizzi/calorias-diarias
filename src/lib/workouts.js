@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js';
 import { EXERCISE_CATALOG } from './exerciseCatalog.js';
+import { cacheKey } from './workoutCache.js';
 
-export const WORKOUT_STORAGE_KEY = 'nutrix-workouts-v1';
 export const WORKOUT_PLAN_DAYS = [
   { id: 'monday', label: 'Segunda' }, { id: 'tuesday', label: 'Terça' }, { id: 'wednesday', label: 'Quarta' },
   { id: 'thursday', label: 'Quinta' }, { id: 'friday', label: 'Sexta' }, { id: 'saturday', label: 'Sábado' }, { id: 'sunday', label: 'Domingo' },
@@ -46,24 +46,13 @@ export const localizeExerciseName = (name) => {
   return raw;
 };
 
-const read = () => { try { return JSON.parse(localStorage.getItem(WORKOUT_STORAGE_KEY) || '[]'); } catch { return []; } };
-const write = (value) => localStorage.setItem(WORKOUT_STORAGE_KEY, JSON.stringify(value));
-export const getWorkoutHistory = () => read();
-export const saveWorkout = (workout) => { const history = read(); const next = { ...workout, id: workout.id || `${Date.now()}`, finishedAt: workout.finishedAt || new Date().toISOString() }; write([next, ...history].slice(0, 200)); return next; };
-export const getExerciseHistory = (exerciseId) => read().flatMap(w => (w.exercises || []).filter(e => e.exerciseId === exerciseId).map(e => ({ ...e, date: w.date, workoutId: w.id })));
-export const calculateWorkoutStats = (workout) => { const sets = (workout.exercises || []).flatMap(e => e.sets || []); return { exercises: workout.exercises?.length || 0, sets: sets.length, volume: Math.round(sets.reduce((sum, s) => sum + (Number(s.weight ?? s.kg) || 0) * (Number(s.reps) || 0), 0)), duration: workout.startedAt && workout.finishedAt ? Math.max(1, Math.round((new Date(workout.finishedAt) - new Date(workout.startedAt)) / 60000)) : 0 }; };
-export const getPersonalBest = (exerciseId) => getExerciseHistory(exerciseId).flatMap(e => e.sets || []).reduce((best, s) => (Number(s.weight ?? s.kg) || 0) > (Number(best?.weight ?? best?.kg) || 0) ? s : best, null);
+export const calculateWorkoutStats = (workout) => { const sets = (workout.exercises || []).flatMap(e => e.sets || []); return { exercises: workout.exercises?.length || 0, sets: sets.length, volume: Math.round(sets.reduce((sum, s) => sum + (Number(s.weight ?? s.kg) || 0) * (Number(s.reps) || 0), 0)) }; };
 
 // Exercícios criados pelo usuário (quando não existem no catálogo).
-const CUSTOM_EXERCISES_KEY = 'nutrix-custom-exercises-v1';
-export const getCustomExercises = () => {
-  try { const saved = JSON.parse(localStorage.getItem(CUSTOM_EXERCISES_KEY) || '[]'); return Array.isArray(saved) ? saved : []; } catch { return []; }
-};
-export const addCustomExercise = ({ name, muscle, equipment }) => {
-  const exercise = { id: `custom-${Date.now()}`, name: String(name).trim(), muscle: muscle || 'Geral', equipment: equipment || 'Diversos', custom: true };
-  try { localStorage.setItem(CUSTOM_EXERCISES_KEY, JSON.stringify([exercise, ...getCustomExercises()])); } catch {}
-  return exercise;
-};
+// São salvos junto com o plano (workout_plans.custom_exercises).
+export const createCustomExercise = ({ name, muscle, equipment }) => ({
+  id: `custom-${Date.now()}`, name: String(name).trim(), muscle: muscle || 'Geral', equipment: equipment || 'Diversos', custom: true,
+});
 export const findExerciseByName = (catalog, name) => catalog.find((item) => normalizeText(item.name) === normalizeText(name));
 
 // Liga um nome digitado ("Hack 45°", "Adutora", "Tríceps francês") ao exercício do catálogo.
@@ -99,53 +88,96 @@ export const matchExercise = (catalog, name) => {
 };
 
 // Catálogo fixo em português (personalizados + padrões + catálogo completo), sem depender de API externa.
-export const getExerciseCatalog = async () => {
+export const buildExerciseCatalog = (customExercises = []) => {
   try { localStorage.removeItem('nutrix-exercise-catalog-v4'); } catch {}
-  return [...getCustomExercises(), ...DEFAULT_EXERCISES, ...EXERCISE_CATALOG]
+  return [...customExercises, ...DEFAULT_EXERCISES, ...EXERCISE_CATALOG]
     .filter((item, index, all) => all.findIndex((x) => x.id === item.id || normalizeText(x.name) === normalizeText(item.name)) === index);
 };
 export const emptyWorkoutPlan = () => Object.fromEntries(WORKOUT_PLAN_DAYS.map(day => [day.id, { name: '', restSeconds: 90, exercises: [] }]));
 
-// O plano semanal fica salvo no navegador e é recuperado antes do Supabase.
-const readWorkoutPlan = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(WORKOUT_STORAGE_KEY) || 'null');
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-      const base = emptyWorkoutPlan();
-      for (const day of WORKOUT_PLAN_DAYS) base[day.id] = { ...base[day.id], ...(saved[day.id] || {}) };
-      return base;
+const normalizePlan = (saved) => {
+  const base = emptyWorkoutPlan();
+  const source = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  for (const day of WORKOUT_PLAN_DAYS) base[day.id] = { ...base[day.id], ...(source[day.id] || {}) };
+  return base;
+};
+const planHasExercises = (plan) => WORKOUT_PLAN_DAYS.some((day) => plan?.[day.id]?.exercises?.length);
+const cleanCustomList = (value) => (Array.isArray(value) ? value : []).filter((item) => item?.id && item?.name).slice(0, 300);
+
+// ---------- cache local (por usuário) ----------
+// O Supabase é a fonte da verdade. O cache só serve para abrir sem internet.
+const LEGACY_PLAN_KEY = 'nutrix-workouts-v1';
+const LEGACY_CUSTOM_KEY = 'nutrix-custom-exercises-v1';
+
+const readJson = (key) => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
+const writeCache = (userId, data) => { try { localStorage.setItem(cacheKey(userId), JSON.stringify(data)); } catch {} };
+const readLegacy = () => {
+  const plan = readJson(LEGACY_PLAN_KEY);
+  const custom = readJson(LEGACY_CUSTOM_KEY);
+  return {
+    plan: plan && typeof plan === 'object' && !Array.isArray(plan) ? normalizePlan(plan) : null,
+    customExercises: cleanCustomList(custom),
+  };
+};
+const clearLegacy = () => { try { localStorage.removeItem(LEGACY_PLAN_KEY); localStorage.removeItem(LEGACY_CUSTOM_KEY); } catch {} };
+
+const isMissingColumn = (error) => error?.code === '42703' || error?.code === 'PGRST204';
+
+async function upsertRemote(userId, days, customExercises) {
+  let { error } = await supabase.from('workout_plans')
+    .upsert({ user_id: userId, days, custom_exercises: customExercises }, { onConflict: 'user_id' });
+  // Migração 20261202_workout_custom_exercises.sql ainda não aplicada: salva só o plano.
+  if (error && isMissingColumn(error)) {
+    ({ error } = await supabase.from('workout_plans').upsert({ user_id: userId, days }, { onConflict: 'user_id' }));
+  }
+  if (error) throw error;
+}
+
+/**
+ * Carrega o plano do Supabase. Retorna { plan, customExercises, offline }.
+ * - Sem linha no Supabase: migra o que existia no navegador (formato antigo) para a conta.
+ * - Sem internet: usa o cache local deste usuário e marca offline = true.
+ */
+export async function loadWorkoutData(userId) {
+  let { data, error } = await supabase.from('workout_plans').select('days, custom_exercises').eq('user_id', userId).maybeSingle();
+  if (error && isMissingColumn(error)) {
+    ({ data, error } = await supabase.from('workout_plans').select('days').eq('user_id', userId).maybeSingle());
+  }
+
+  if (error) {
+    const cached = readJson(cacheKey(userId));
+    if (cached) return { plan: normalizePlan(cached.plan), customExercises: cleanCustomList(cached.customExercises), offline: true };
+    throw error;
+  }
+
+  if (data) {
+    const result = { plan: normalizePlan(data.days), customExercises: cleanCustomList(data.custom_exercises) };
+    // Exercícios personalizados antigos (só no navegador) entram na conta uma vez.
+    const legacy = readLegacy();
+    if (!result.customExercises.length && legacy.customExercises.length) {
+      result.customExercises = legacy.customExercises;
+      try { await upsertRemote(userId, result.plan, result.customExercises); } catch {}
     }
-  } catch {}
-  return null;
-};
+    clearLegacy();
+    writeCache(userId, result);
+    return { ...result, offline: false };
+  }
 
-const cloneWorkoutPlan = (days) => JSON.parse(JSON.stringify(days || emptyWorkoutPlan()));
+  // Primeira vez com sincronização: aproveita o plano que estava só no navegador.
+  const legacy = readLegacy();
+  const result = { plan: legacy.plan || emptyWorkoutPlan(), customExercises: legacy.customExercises };
+  if (planHasExercises(result.plan) || result.customExercises.length) {
+    await upsertRemote(userId, result.plan, result.customExercises);
+  }
+  clearLegacy();
+  writeCache(userId, result);
+  return { ...result, offline: false };
+}
 
-export const getWorkoutPlan = async (userId) => {
-  const localPlan = readWorkoutPlan();
-  if (localPlan) return localPlan;
+/** Salva no Supabase e atualiza o cache. Lança erro se não sincronizar. */
+export async function saveWorkoutPlan(userId, days, customExercises = []) {
+  const result = { plan: normalizePlan(JSON.parse(JSON.stringify(days || {}))), customExercises: cleanCustomList(customExercises) };
+  writeCache(userId, result);
+  await upsertRemote(userId, result.plan, result.customExercises);
+}
 
-  try {
-    const { data, error } = await supabase.from('workout_plans').select('days').eq('user_id', userId).maybeSingle();
-    if (!error) {
-      const base = emptyWorkoutPlan();
-      const saved = data?.days && typeof data.days === 'object' ? data.days : {};
-      for (const day of WORKOUT_PLAN_DAYS) base[day.id] = { ...base[day.id], ...(saved[day.id] || {}) };
-      if (data?.days) write(base);
-      return base;
-    }
-  } catch {}
-
-  return emptyWorkoutPlan();
-};
-
-export const saveWorkoutPlan = async (userId, days) => {
-  const plan = cloneWorkoutPlan(days);
-  // A gravação local acontece primeiro e não depende de internet ou Supabase.
-  write(plan);
-
-  // Sincronização opcional com o Supabase para preservar compatibilidade.
-  try {
-    await supabase.from('workout_plans').upsert({ user_id: userId, days: plan }, { onConflict: 'user_id' });
-  } catch {}
-};
