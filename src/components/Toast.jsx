@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 
 export function toast(message, { type = 'ok', duration = 1600 } = {}) {
   const el = document.getElementById('toast');
@@ -12,7 +12,6 @@ export function toast(message, { type = 'ok', duration = 1600 } = {}) {
 }
 
 export default function Toast() {
-  const ref = useRef(null);
   useEffect(() => {
     if (!document.getElementById('toast')) {
       const el = document.createElement('div');

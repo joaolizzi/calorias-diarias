@@ -24,7 +24,6 @@ export function AuthProvider({ children }) {
           await ensureProfile(session.user.id);
         } catch (e) {
           // ignora — perfil pode não existir se tabela ainda não foi criada
-          // eslint-disable-next-line no-console
           console.warn('ensureProfile falhou:', e?.message);
         }
       }

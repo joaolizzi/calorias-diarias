@@ -63,7 +63,7 @@ export default function NaturalFoodModal({ meal: defaultMeal, onClose, onSaved, 
     } finally { setBusy(false); }
   };
 
-  const useHistory = async (entry) => {
+  const applyHistoryEntry = async (entry) => {
     setText(entry.description);
     setItems((entry.items || []).map((it) => ({ ...it, meal: defaultMeal, selected: true })));
     setSavedCurrent(true);
@@ -276,7 +276,7 @@ export default function NaturalFoodModal({ meal: defaultMeal, onClose, onSaved, 
           <ul className="saved-routines-list">
             {history.map((entry) => (
               <li key={entry.id}>
-                <button type="button" className="saved-routine-main" onClick={() => useHistory(entry)}>
+                <button type="button" className="saved-routine-main" onClick={() => applyHistoryEntry(entry)}>
                   <span className="saved-routine-text">{entry.description}</span>
                   <span className="saved-routine-meta">{(entry.items || []).length} {(entry.items || []).length === 1 ? 'item' : 'itens'} · {new Date(entry.created_at).toLocaleDateString('pt-BR')}</span>
                 </button>

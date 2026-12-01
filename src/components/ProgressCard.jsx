@@ -26,7 +26,6 @@ export default function ProgressCard({ title, unit, consumed, goal, variant = 'w
   useEffect(() => { prevShown.current = shownFilled; }, [shownFilled]);
 
   if (variant === 'food') {
-    const remaining = Math.max(0, safeGoal - safeConsumed);
     const headingId = 'h-calorias';
     return (
       <section className="card label-card progress-card progress-card-food" aria-labelledby={headingId}>

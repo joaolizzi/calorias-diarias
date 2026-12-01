@@ -218,7 +218,7 @@ function MealAccordion({ meals, openMeal, onToggle, foodEntries, onChange, focus
   );
 }
 
-export default function Dashboard({ theme, accent, preset, setTheme, setAccent, setPreset }) {
+export default function Dashboard({ theme, setTheme }) {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const day = today();
@@ -244,7 +244,8 @@ export default function Dashboard({ theme, accent, preset, setTheme, setAccent, 
       const [water, food] = await Promise.all([getWaterRange(user.id, days[0], yesterday), getFoodRange(user.id, days[0], yesterday)]);
       setPastTotals({ water: totalsByDay(water, 'ml'), kcal: totalsByDay(food, 'kcal') });
     } catch (e) { console.warn('histórico de sequência falhou:', e?.message); }
-  }, [user.id, day]);
+  // `day` nas dependências: na virada do dia o histórico é buscado de novo.
+  }, [user.id, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { reloadProfile(); reloadToday(); prefetchTBCA(); }, [reloadProfile, reloadToday]);
   useEffect(() => { loadPastTotals(); }, [loadPastTotals]);
