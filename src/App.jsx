@@ -5,6 +5,7 @@ import { getProfile } from './lib/supabase.js';
 import AuthGate from './components/AuthGate.jsx';
 import Toast from './components/Toast.jsx';
 import PasswordRecovery from './components/PasswordRecovery.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 
 // Dashboard fica no bundle principal (rota inicial). As demais carregam sob demanda.
@@ -70,6 +71,12 @@ function ProfileGate({ children }) {
   return children;
 }
 
+// Erro numa página não derruba o app inteiro; trocar de rota limpa o erro.
+function RouteErrorBoundary({ children }) {
+  const location = useLocation();
+  return <ErrorBoundary area="route" resetKey={`${location.pathname}${location.search}`}>{children}</ErrorBoundary>;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -80,6 +87,7 @@ export default function App() {
             return (
               <>
                 <Toast />
+                <RouteErrorBoundary>
                 <Suspense fallback={<div className="route-loading">Carregando…</div>}>
                 <Routes>
                   <Route path="/" element={<ProtectedRoute><ProfileGate><Dashboard {...appearanceProps} /></ProfileGate></ProtectedRoute>} />
@@ -90,6 +98,7 @@ export default function App() {
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
                 </Suspense>
+                </RouteErrorBoundary>
               </>
             );
           }}

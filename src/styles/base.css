@@ -81,3 +81,11 @@ img, svg { display: block; max-width: 100%; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Tela de erro (ErrorBoundary) */
+.error-screen { min-height: 60vh; display: grid; place-items: center; padding: 24px; }
+.error-card { display: grid; gap: 12px; max-width: 440px; text-align: center; }
+.error-card h1 { font-size: var(--fs-xl, 1.4rem); }
+.error-card p { color: var(--text-2); }
+.error-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+.error-detail { max-height: 240px; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 12px; text-align: left; font-size: 12px; white-space: pre-wrap; }

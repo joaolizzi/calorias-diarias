@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase, ensureProfile } from '../lib/supabase.js';
 import { clearWorkoutCache } from '../lib/workoutCache.js';
+import { setMonitoringUser } from '../lib/monitoring.js';
 
 const AuthCtx = createContext(null);
 
@@ -9,6 +10,8 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   // true quando o usuário chegou pelo link de "esqueci minha senha".
   const [recoveringPassword, setRecoveringPassword] = useState(false);
+
+  useEffect(() => { setMonitoringUser(user?.id || null); }, [user?.id]);
 
   useEffect(() => {
     let active = true;
