@@ -1,10 +1,11 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { getProfile, getWaterForDay, getFoodForDay, getWaterRange, getFoodRange } from '../lib/supabase.js';
 import { today, fmtDateLabel, lastNDays } from '../lib/dates.js';
 import { prefetchTBCA } from '../lib/foods.js';
 import { macroGoalsFromProfile, sumMacros } from '../lib/macros.js';
+import { computeStreak, isKcalOnTarget, isWaterOnTarget, totalsByDay } from '../lib/streaks.js';
 import ProfessionalHeader from '../components/ProfessionalHeader.jsx';
 import ProgressCard from '../components/ProgressCard.jsx';
 import WaterTracker from '../components/WaterTracker.jsx';
@@ -224,8 +225,8 @@ export default function Dashboard({ theme, accent, preset, setTheme, setAccent, 
   const [profile, setProfile] = useState(null);
   const [waterEntries, setWaterEntries] = useState([]);
   const [foodEntries, setFoodEntries] = useState([]);
-  const [waterStreak, setWaterStreak] = useState(0);
-  const [kcalStreak, setKcalStreak] = useState(0);
+  // Totais por dia dos últimos 60 dias (exceto hoje, que vem dos registros ao vivo).
+  const [pastTotals, setPastTotals] = useState({ water: {}, kcal: {} });
   const requestedPanel = searchParams.get('panel');
   const [activePanel, setActivePanel] = useState(() => VALID_PANELS.has(requestedPanel) ? requestedPanel : 'meals');
   const [activeMeal, setActiveMeal] = useState(() => suggestedMeal());
@@ -234,22 +235,19 @@ export default function Dashboard({ theme, accent, preset, setTheme, setAccent, 
   const reloadProfile = useCallback(async () => { try { setProfile(await getProfile(user.id)); } catch (e) { console.warn('getProfile falhou:', e?.message); } }, [user.id]);
   const reloadToday = useCallback(async () => { try { const [w, f] = await Promise.all([getWaterForDay(user.id, day), getFoodForDay(user.id, day)]); setWaterEntries(w); setFoodEntries(f); } catch (e) { console.warn('reloadToday falhou:', e?.message); } }, [user.id, day]);
 
-  const reloadStreaks = useCallback(async () => {
-    if (!profile) return;
+  // Busca o histórico uma vez por usuário/dia. Registros de hoje não exigem nova busca:
+  // o total de hoje é calculado a partir de waterEntries/foodEntries já carregados.
+  const loadPastTotals = useCallback(async () => {
     try {
       const days = lastNDays(60);
-      const [water, food] = await Promise.all([getWaterRange(user.id, days[0], day), getFoodRange(user.id, days[0], day)]);
-      const wm = {}; const fm = {};
-      water.forEach((e) => { wm[e.day] = (wm[e.day] || 0) + Number(e.ml || 0); });
-      food.forEach((e) => { fm[e.day] = (fm[e.day] || 0) + Number(e.kcal || 0); });
-      const count = (map, goal) => { let n = 0; for (let i = days.length - 1; i >= 0; i--) { if (Number(map[days[i]] || 0) >= Number(goal)) n++; else break; } return n; };
-      setWaterStreak(count(wm, profile.daily_water_goal_ml || 2000));
-      setKcalStreak(count(fm, profile.daily_kcal_goal || 2000));
-    } catch (e) { console.warn('streaks falharam:', e?.message); }
-  }, [user.id, day, profile]);
+      const yesterday = days[days.length - 2];
+      const [water, food] = await Promise.all([getWaterRange(user.id, days[0], yesterday), getFoodRange(user.id, days[0], yesterday)]);
+      setPastTotals({ water: totalsByDay(water, 'ml'), kcal: totalsByDay(food, 'kcal') });
+    } catch (e) { console.warn('histórico de sequência falhou:', e?.message); }
+  }, [user.id, day]);
 
   useEffect(() => { reloadProfile(); reloadToday(); prefetchTBCA(); }, [reloadProfile, reloadToday]);
-  useEffect(() => { reloadStreaks(); }, [reloadStreaks, waterEntries, foodEntries]);
+  useEffect(() => { loadPastTotals(); }, [loadPastTotals]);
   useEffect(() => { const panel = searchParams.get('panel'); setActivePanel(VALID_PANELS.has(panel) ? panel : 'meals'); }, [searchParams]);
   useEffect(() => {
     const focus = searchParams.get('focus');
@@ -293,8 +291,19 @@ export default function Dashboard({ theme, accent, preset, setTheme, setAccent, 
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const streak = Math.min(waterStreak, kcalStreak);
-  const streakLabel = streak > 0 ? `${streak} ${streak === 1 ? 'dia seguido' : 'dias seguidos'} na meta` : 'Sequência: comece hoje';
+  const { waterStreak, kcalStreak, streak, streakTodayDone } = useMemo(() => {
+    const days = lastNDays(60);
+    const water = { ...pastTotals.water, [day]: waterConsumed };
+    const kcal = { ...pastTotals.kcal, [day]: kcalConsumed };
+    const objective = profile?.goal;
+    const w = computeStreak(days, (d) => isWaterOnTarget(water[d], waterGoal));
+    const k = computeStreak(days, (d) => isKcalOnTarget(kcal[d], kcalGoal, objective));
+    const both = computeStreak(days, (d) => isWaterOnTarget(water[d], waterGoal) && isKcalOnTarget(kcal[d], kcalGoal, objective));
+    return { waterStreak: w.count, kcalStreak: k.count, streak: both.count, streakTodayDone: both.todayDone };
+  }, [pastTotals, day, waterConsumed, kcalConsumed, waterGoal, kcalGoal, profile?.goal]);
+  const streakLabel = streak > 0
+    ? `${streak} ${streak === 1 ? 'dia seguido' : 'dias seguidos'} na meta${streakTodayDone ? '' : ' · complete hoje'}`
+    : 'Sequência: comece hoje';
   const title = PANEL_TITLES[activePanel] || 'Hoje';
 
   return (
@@ -309,7 +318,7 @@ export default function Dashboard({ theme, accent, preset, setTheme, setAccent, 
             </div>
             {activePanel === 'meals' && (
               <div className="page-head-actions">
-                <span className={`streak-pill ${streak > 0 ? 'on' : ''}`} title={`Água: ${waterStreak} dia(s) · Calorias: ${kcalStreak} dia(s)`}>
+                <span className={`streak-pill ${streak > 0 ? 'on' : ''}`} title={`Água: ${waterStreak} dia(s) · Calorias: ${kcalStreak} dia(s). Conta o dia quando a água bate a meta e as calorias ficam na faixa do seu objetivo.`}>
                   <Icon name="check" size={16} />
                   {streakLabel}
                 </span>

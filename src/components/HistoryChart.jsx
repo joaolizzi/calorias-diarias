@@ -3,6 +3,7 @@ import { getWaterRange, getFoodRange } from '../lib/supabase.js';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import { lastNDays, shortDay } from '../lib/dates.js';
 import { macroGoalsFromProfile } from '../lib/macros.js';
+import { kcalDayState } from '../lib/streaks.js';
 import { DayChart, ChartLegend, ConsistencyStrip } from './charts.jsx';
 import { fmtNum, fmtInt } from './format.js';
 import { toast } from './Toast.jsx';
@@ -89,7 +90,7 @@ export default function HistoryChart({ profile }) {
   const hasMacroData = macroIdx.length > 0;
 
   const states = data
-    ? data.kcal.map((v) => (v <= 0 ? 'none' : v >= kcalGoal * 0.9 && v <= kcalGoal * 1.15 ? 'hit' : 'miss'))
+    ? data.kcal.map((v) => kcalDayState(v, kcalGoal, profile?.goal))
     : [];
   const hits = states.filter((s) => s === 'hit').length;
 
