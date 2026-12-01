@@ -22,6 +22,7 @@ export const SOURCE_INFO = {
   manual: { label: 'Manual', ai: false },
   gemini: { label: 'Estimativa IA', ai: true },
   'gemini-vision': { label: 'Estimativa IA', ai: true },
+  'meal-suggestion': { label: 'Sugestão IA', ai: true },
 };
 
 export function SourceChip({ source }) {

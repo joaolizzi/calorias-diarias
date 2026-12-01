@@ -86,3 +86,15 @@ describe('plano de treino', () => {
     expect(store.get('nutrix-theme')).toBe('dark');
   });
 });
+
+describe('mapImportedPlan', async () => {
+  const { mapImportedPlan, buildExerciseCatalog } = await import('../src/lib/workouts.js');
+  it('liga nomes ao catálogo e completa séries', () => {
+    const plan = mapImportedPlan({ monday: { name: 'Push', exercises: [{ name: 'Leg press', sets: [{ kg: '100', reps: '10' }] }, { name: 'Exercício inventado xyz' }] } }, buildExerciseCatalog([]), 1);
+    expect(plan.monday.exercises[0].id).toBe('leg-press');
+    expect(plan.monday.exercises[0].sets).toEqual([{ kg: '100', reps: '10', done: false }]);
+    expect(plan.monday.exercises[1].id).toBe('import-monday-1-1');
+    expect(plan.monday.exercises[1].sets).toHaveLength(3);
+    expect(plan.tuesday.exercises).toEqual([]);
+  });
+});

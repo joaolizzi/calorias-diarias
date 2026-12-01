@@ -181,3 +181,27 @@ export async function saveWorkoutPlan(userId, days, customExercises = []) {
   await upsertRemote(userId, result.plan, result.customExercises);
 }
 
+
+const blankSet = (source = {}) => ({ kg: source.kg ?? '', reps: source.reps ?? '', done: Boolean(source.done) });
+
+/** Converte um treino importado (texto/IA) em plano, ligando nomes ao catálogo. */
+export function mapImportedPlan(importedDays, catalog, now = Date.now()) {
+  const next = emptyWorkoutPlan();
+  for (const day of WORKOUT_PLAN_DAYS) {
+    const incoming = importedDays?.[day.id] || {};
+    next[day.id] = {
+      name: incoming.name || '',
+      restSeconds: incoming.restSeconds || 90,
+      exercises: (incoming.exercises || []).map((incomingExercise, index) => {
+        const localizedName = localizeExerciseName(incomingExercise.name);
+        const match = matchExercise(catalog, localizedName);
+        return {
+          ...(match || { id: `import-${day.id}-${index}-${now}`, name: localizedName, muscle: incomingExercise.muscle || 'Geral', equipment: incomingExercise.equipment || 'Diversos' }),
+          notes: incomingExercise.notes || '',
+          sets: (incomingExercise.sets?.length ? incomingExercise.sets : [blankSet(), blankSet(), blankSet()]).map(blankSet),
+        };
+      }),
+    };
+  }
+  return next;
+}

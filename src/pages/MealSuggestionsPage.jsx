@@ -1,203 +1,35 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext.jsx';
 import ProfessionalHeader from '../components/ProfessionalHeader.jsx';
 import Icon from '../components/Icon.jsx';
+import SuggestionCard from '../components/SuggestionCard.jsx';
 import { toast } from '../components/Toast.jsx';
-import { addFood, getFoodForDay, getProfile, getRecentFoodEntries } from '../lib/supabase.js';
+import { addFood } from '../lib/supabase.js';
 import { getIngredientSwaps, getMealSuggestions } from '../lib/gemini.js';
-import { lastNDays, today } from '../lib/dates.js';
-
-const MEALS = [
-  { id: 'breakfast', label: 'Café da manhã' },
-  { id: 'lunch', label: 'Almoço' },
-  { id: 'snack', label: 'Lanche' },
-  { id: 'dinner', label: 'Jantar' },
-];
-
-const STYLES = [
-  { id: 'balanced', label: 'Equilibrada' },
-  { id: 'protein', label: 'Mais proteína' },
-  { id: 'quick', label: 'Rápida' },
-  { id: 'budget', label: 'Econômica' },
-];
-
-const MODES = [
-  { id: 'mixed', label: 'Misturar', description: 'Hábitos + receitas novas' },
-  { id: 'familiar', label: 'O que eu já como', description: 'Mais próximo da sua rotina' },
-  { id: 'recipes', label: 'Receitas novas', description: 'Mais ideias diferentes' },
-];
-
-const TYPE_LABELS = {
-  familiar: 'Sua rotina',
-  variation: 'Variação',
-  recipe: 'Receita',
-  new: 'Nova ideia',
-};
-
-const emptyPreferences = () => ({ liked: [], disliked: [] });
-
-function loadStoredPreferences(userId) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`nutrix-meal-preferences:${userId}`) || 'null');
-    if (saved && Array.isArray(saved.liked) && Array.isArray(saved.disliked)) return saved;
-  } catch {}
-  return emptyPreferences();
-}
-const round1 = (value) => Math.round((Number(value) || 0) * 10) / 10;
-
-function currentMeal() {
-  const hour = new Date().getHours();
-  if (hour < 10) return 'breakfast';
-  if (hour < 15) return 'lunch';
-  if (hour < 19) return 'snack';
-  return 'dinner';
-}
-
-function normalizeName(value) {
-  return String(value || '').trim().toLocaleLowerCase('pt-BR');
-}
-
-function parsePantry(value) {
-  const seen = new Set();
-  return String(value || '')
-    .split(/[\n,;]+/)
-    .map((item) => item.trim())
-    .filter((item) => {
-      const key = normalizeName(item);
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 40);
-}
-
-function buildHistoryProfile(entries) {
-  const map = new Map();
-
-  for (const entry of entries || []) {
-    const name = String(entry?.name || '').trim();
-    if (!name) continue;
-    const key = normalizeName(name);
-    const current = map.get(key) || {
-      name,
-      count: 0,
-      kcal: 0,
-      grams: 0,
-      gramsCount: 0,
-      meals: {},
-    };
-
-    current.count += 1;
-    current.kcal += Number(entry?.kcal || 0);
-    if (Number(entry?.grams || 0) > 0) {
-      current.grams += Number(entry.grams);
-      current.gramsCount += 1;
-    }
-    if (entry?.meal) current.meals[entry.meal] = (current.meals[entry.meal] || 0) + 1;
-    map.set(key, current);
-  }
-
-  return [...map.values()]
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 20)
-    .map((item) => {
-      const meal = Object.entries(item.meals).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-      return {
-        name: item.name,
-        count: item.count,
-        avgKcal: Math.round(item.kcal / Math.max(1, item.count)),
-        avgGrams: item.gramsCount ? Math.round(item.grams / item.gramsCount) : 0,
-        meal,
-      };
-    });
-}
-
-function kcalDistance(kcal, target) {
-  const difference = Math.round(Number(kcal || 0) - Number(target || 0));
-  if (Math.abs(difference) <= 20) return 'quase exato';
-  return difference > 0 ? `+${difference} kcal` : `${difference} kcal`;
-}
-
-function recalculateSuggestion(suggestion, ingredients) {
-  const totals = ingredients.reduce((sum, item) => ({
-    kcal: sum.kcal + Number(item.kcal || 0),
-    protein: sum.protein + Number(item.protein || 0),
-    carbs: sum.carbs + Number(item.carbs || 0),
-    fat: sum.fat + Number(item.fat || 0),
-  }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
-
-  return {
-    ...suggestion,
-    ingredients,
-    kcal: Math.round(totals.kcal),
-    protein: round1(totals.protein),
-    carbs: round1(totals.carbs),
-    fat: round1(totals.fat),
-  };
-}
+import { today } from '../lib/dates.js';
+import {
+  MEALS, STYLES, MODES, currentMeal, normalizeName, parsePantry,
+  recalculateSuggestion, togglePreference, preferenceStatus,
+} from '../lib/mealSuggestions.js';
+import { useMealPreferences, usePantry, useSuggestionContext } from '../hooks/useMealSuggestionData.js';
 
 export default function MealSuggestionsPage({ theme, setTheme }) {
   const { user } = useAuth();
-  const [profile, setProfile] = useState(null);
-  const [todayEntries, setTodayEntries] = useState([]);
-  const [historyEntries, setHistoryEntries] = useState([]);
+  const { profile, todayEntries, history, loading, refreshToday } = useSuggestionContext(user.id);
   const [targetKcal, setTargetKcal] = useState(500);
   const [meal, setMeal] = useState(currentMeal);
   const [style, setStyle] = useState('balanced');
   const [mode, setMode] = useState('mixed');
   const [notes, setNotes] = useState('');
-  const [pantryInput, setPantryInput] = useState(() => localStorage.getItem(`nutrix-pantry:${user.id}`) || '');
-  const [pantryMode, setPantryMode] = useState(() => localStorage.getItem(`nutrix-pantry-mode:${user.id}`) === 'only' ? 'only' : 'prefer');
-  const [preferences, setPreferences] = useState(() => loadStoredPreferences(user.id));
+  const { pantryInput, setPantryInput, pantryMode, setPantryMode } = usePantry(user.id);
+  const [preferences, setPreferences] = useMealPreferences(user.id);
   const [suggestions, setSuggestions] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [addingId, setAddingId] = useState(null);
   const [swapPanel, setSwapPanel] = useState({ key: null, loading: false, options: [] });
 
   const pantry = useMemo(() => parsePantry(pantryInput), [pantryInput]);
-  const preferenceKey = `nutrix-meal-preferences:${user.id}`;
-  const pantryKey = `nutrix-pantry:${user.id}`;
-  const pantryModeKey = `nutrix-pantry-mode:${user.id}`;
 
-  useEffect(() => {
-    localStorage.setItem(pantryKey, pantryInput);
-  }, [pantryInput, pantryKey]);
-
-  useEffect(() => {
-    localStorage.setItem(pantryModeKey, pantryMode);
-  }, [pantryMode, pantryModeKey]);
-
-  useEffect(() => {
-    localStorage.setItem(preferenceKey, JSON.stringify(preferences));
-  }, [preferences, preferenceKey]);
-
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const days = lastNDays(30);
-        const day = today();
-        const [profileData, currentFood, recentFood] = await Promise.all([
-          getProfile(user.id),
-          getFoodForDay(user.id, day),
-          getRecentFoodEntries(user.id, days[0], day),
-        ]);
-        if (!active) return;
-        setProfile(profileData);
-        setTodayEntries(currentFood);
-        setHistoryEntries(recentFood);
-      } catch (error) {
-        toast(error?.message || 'Não foi possível carregar seu histórico', { type: 'error' });
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    load();
-    return () => { active = false; };
-  }, [user.id]);
-
-  const history = useMemo(() => buildHistoryProfile(historyEntries), [historyEntries]);
   const consumedToday = useMemo(
     () => todayEntries.reduce((sum, entry) => sum + Number(entry?.kcal || 0), 0),
     [todayEntries],
@@ -222,33 +54,8 @@ export default function MealSuggestionsPage({ theme, setTheme }) {
     setPantryInput(pantry.filter((item) => normalizeName(item) !== normalizeName(name)).join(', '));
   };
 
-  const getPreferenceStatus = (suggestion) => {
-    const key = normalizeName(suggestion?.name);
-    if (preferences.liked.some((item) => normalizeName(item.name) === key)) return 'liked';
-    if (preferences.disliked.some((item) => normalizeName(item.name) === key)) return 'disliked';
-    return null;
-  };
-
-  const rememberPreference = (suggestion, value) => {
-    const key = normalizeName(suggestion?.name);
-    const summary = {
-      name: suggestion.name,
-      ingredients: (suggestion.ingredients || []).map((item) => item.name).filter(Boolean).slice(0, 12),
-      at: new Date().toISOString(),
-    };
-
-    setPreferences((current) => {
-      const alreadyActive = current[value].some((item) => normalizeName(item.name) === key);
-      const opposite = value === 'liked' ? 'disliked' : 'liked';
-      return {
-        ...current,
-        [value]: alreadyActive
-          ? current[value].filter((item) => normalizeName(item.name) !== key)
-          : [summary, ...current[value].filter((item) => normalizeName(item.name) !== key)].slice(0, 25),
-        [opposite]: current[opposite].filter((item) => normalizeName(item.name) !== key),
-      };
-    });
-  };
+  const getPreferenceStatus = (suggestion) => preferenceStatus(preferences, suggestion);
+  const rememberPreference = (suggestion, value) => setPreferences((current) => togglePreference(current, suggestion, value));
 
   const generate = async () => {
     const kcal = Math.round(Number(targetKcal));
@@ -337,8 +144,7 @@ export default function MealSuggestionsPage({ theme, setTheme }) {
           confidence: 'medium',
         });
       }
-      const refreshed = await getFoodForDay(user.id, day);
-      setTodayEntries(refreshed);
+      await refreshToday();
       toast(`${suggestion.name} adicionada ao seu dia`);
     } catch (error) {
       toast(error?.message || 'Não foi possível registrar a sugestão', { type: 'error' });
@@ -347,7 +153,7 @@ export default function MealSuggestionsPage({ theme, setTheme }) {
     }
   };
 
-  const useRemaining = () => {
+  const applyRemaining = () => {
     const value = Math.max(100, Math.min(1200, remainingToday || 500));
     setTargetKcal(value);
   };
@@ -381,7 +187,7 @@ export default function MealSuggestionsPage({ theme, setTheme }) {
                   <strong className="num">{remainingToday.toLocaleString('pt-BR')} kcal</strong>
                   <small className="muted num">{Math.round(consumedToday).toLocaleString('pt-BR')} de {dailyGoal.toLocaleString('pt-BR')} kcal consumidas</small>
                 </div>
-                <button type="button" className="btn" onClick={useRemaining}>Usar esse valor</button>
+                <button type="button" className="btn" onClick={applyRemaining}>Usar esse valor</button>
               </div>
 
               <div className="field">
@@ -489,78 +295,21 @@ export default function MealSuggestionsPage({ theme, setTheme }) {
               <div className="suggest-loading" aria-hidden="true">{[0, 1, 2, 3].map((item) => <div key={item}><span /><i /><i /><i /></div>)}</div>
             ) : suggestions.length > 0 ? (
               <div className="suggest-cards">
-                {suggestions.map((suggestion) => {
-                  const preferenceStatus = getPreferenceStatus(suggestion);
-                  return (
-                    <article className="card suggest-card" key={suggestion.id}>
-                      <div className="suggest-card-top">
-                        <span className="pill">{TYPE_LABELS[suggestion.type] || 'Sugestão'}</span>
-                        <span className="muted num">{suggestion.prepMinutes} min</span>
-                      </div>
-                      <h3>{suggestion.name}</h3>
-                      <p className="muted">{suggestion.description}</p>
-
-                      <div className="suggest-kcal">
-                        <strong className="num">{Math.round(suggestion.kcal)} <small>kcal</small></strong>
-                        <span className="muted num">{kcalDistance(suggestion.kcal, Number(targetKcal))}</span>
-                      </div>
-                      <div className="suggest-macros num">
-                        <span><b>{Math.round(suggestion.protein)} g</b> proteína</span>
-                        <span><b>{Math.round(suggestion.carbs)} g</b> carboidratos</span>
-                        <span><b>{Math.round(suggestion.fat)} g</b> gorduras</span>
-                      </div>
-
-                      {suggestion.reason && <p className="suggest-reason">{suggestion.reason}</p>}
-
-                      <div className="feedback-row">
-                        <span className="muted">Combina com você?</span>
-                        <div>
-                          <button type="button" className={`icon-btn ${preferenceStatus === 'liked' ? 'on' : ''}`} aria-pressed={preferenceStatus === 'liked'} onClick={() => rememberPreference(suggestion, 'liked')} aria-label={`Gostei de ${suggestion.name}`} title="Gostei"><Icon name="thumb-up" size={18} /></button>
-                          <button type="button" className={`icon-btn ${preferenceStatus === 'disliked' ? 'on' : ''}`} aria-pressed={preferenceStatus === 'disliked'} onClick={() => rememberPreference(suggestion, 'disliked')} aria-label={`Não gostei de ${suggestion.name}`} title="Não gostei"><Icon name="thumb-down" size={18} /></button>
-                        </div>
-                      </div>
-
-                      <details className="suggest-details">
-                        <summary>Ver ingredientes, trocas e preparo</summary>
-                        <ul className="ingredient-list">
-                          {suggestion.ingredients.map((ingredient, index) => {
-                            const swapKey = `${suggestion.id}:${index}`;
-                            const opened = swapPanel.key === swapKey;
-                            return (
-                              <li key={`${ingredient.name}-${index}`}>
-                                <div className="ingredient-row">
-                                  <span>{ingredient.name}</span>
-                                  <span className="muted num">{ingredient.grams} g · {Math.round(ingredient.kcal)} kcal</span>
-                                  <button type="button" className="btn-link" onClick={() => requestSwap(suggestion, ingredient, index)} aria-expanded={opened}>Trocar</button>
-                                </div>
-                                {opened && (
-                                  <div className="swap-panel">
-                                    {swapPanel.loading ? (
-                                      <span className="muted">Buscando opções com calorias parecidas…</span>
-                                    ) : swapPanel.options.length ? (
-                                      swapPanel.options.map((option) => (
-                                        <button type="button" key={option.id} onClick={() => applySwap(suggestion.id, index, option)}>
-                                          <span><strong>{option.name}</strong><small className="num">{option.grams} g · {option.kcal} kcal</small></span>
-                                          <em>{option.reason || 'Calorias semelhantes'}</em>
-                                        </button>
-                                      ))
-                                    ) : <span className="muted">Nenhuma troca encontrada.</span>}
-                                  </div>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                        {suggestion.steps?.length > 0 && <ol className="steps">{suggestion.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>}
-                        {suggestion.sourceUrl && <a className="source-link" href={suggestion.sourceUrl} target="_blank" rel="noreferrer">Ver receita que inspirou esta sugestão <Icon name="external" size={14} /></a>}
-                      </details>
-
-                      <button type="button" className="btn primary" onClick={() => addSuggestion(suggestion)} disabled={addingId === suggestion.id}>
-                        {addingId === suggestion.id ? 'Registrando…' : `Adicionar ao ${mealLabel.toLowerCase()}`}
-                      </button>
-                    </article>
-                  );
-                })}
+                {suggestions.map((suggestion) => (
+                  <SuggestionCard
+                    key={suggestion.id}
+                    suggestion={suggestion}
+                    targetKcal={targetKcal}
+                    preferenceStatus={getPreferenceStatus(suggestion)}
+                    onPreference={rememberPreference}
+                    swapPanel={swapPanel}
+                    onRequestSwap={requestSwap}
+                    onApplySwap={applySwap}
+                    adding={addingId === suggestion.id}
+                    onAdd={addSuggestion}
+                    mealLabel={mealLabel}
+                  />
+                ))}
               </div>
             ) : (
               <div className="card empty-state">
