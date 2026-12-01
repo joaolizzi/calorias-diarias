@@ -13,7 +13,8 @@ App web para registrar calorias diárias e consumo de água, com login, sincroni
 - 📊 Histórico com gráfico de 7 ou 30 dias
 - 🧠 Insights via Gemini
 - 🛡️ Painel `/admin` protegido por e-mail e service role no servidor
-- 🌙 Interface dark responsiva
+- 🌙 Interface dark responsiva, instalável no celular (PWA)
+- 🔑 Recuperação de senha e conta de visitante que pode virar conta com e-mail
 - ☁️ Dados sincronizados em qualquer dispositivo
 
 ## 🚀 Como rodar
@@ -25,14 +26,15 @@ npm install
 npm run dev
 ```
 
-Testes (Vitest) e build:
+Lint, testes (Vitest) e build:
 
 ```bash
+npm run lint
 npm test
 npm run build
 ```
 
-O GitHub Actions (`.github/workflows/ci.yml`) roda os dois a cada push no `master` e em pull requests.
+O GitHub Actions (`.github/workflows/ci.yml`) roda os três a cada push no `master` e em pull requests.
 
 A base TBCA (`public/tbca.json`, com kcal e macros por 100 g) já vem commitada. Para atualizá-la, rode `npm run build:tbca` e faça commit do arquivo gerado. O build não baixa mais nada da internet.
 
@@ -70,6 +72,7 @@ supabase/migrations/20260901_ai_food_history.sql  # histórico das descrições 
 supabase/migrations/20260923_macros.sql           # metas e registros de macros
 supabase/migrations/20261201_base_rls.sql         # garante RLS nas tabelas base
 supabase/migrations/20261201_ai_usage.sql         # cota diária de IA por usuário
+supabase/migrations/20261202_workout_custom_exercises.sql  # exercícios personalizados na conta
 ```
 
 Todas são idempotentes (podem ser rodadas de novo sem problema).
@@ -82,6 +85,7 @@ Opcionais:
 
 - `AI_DAILY_LIMIT` (padrão 150) e `AI_DAILY_LIMIT_ANON` (padrão 15): usos de IA por dia, por usuário e por visitante anônimo.
 - `CRON_SECRET`: quando definido, só o cron da Vercel consegue chamar `/api/keep-alive`.
+- `VITE_SENTRY_DSN`: ativa o monitoramento de erros no Sentry (o SDK só é baixado quando definido; envia apenas o id do usuário).
 
 ## 🤖 Cota de IA
 
@@ -137,6 +141,7 @@ calorias-diarias/
 ├── src/
 │   ├── components/
 │   ├── contexts/
+│   ├── hooks/            # dados das páginas (useDashboardData, useWorkoutPlan, ...)
 │   ├── lib/              # regras puras (cálculos, macros, streaks, parser de treino) + Supabase
 │   ├── pages/            # Dashboard, Goal, Treinos, Sugestões, Admin
 │   └── styles/
@@ -147,8 +152,8 @@ calorias-diarias/
 
 ## 🛠 Stack
 
-- React 18 + Vite 5
-- React Router 6
+- React 18 + Vite 8
+- React Router 7
 - Supabase JS 2
 - Gemini via API REST (com fallback entre modelos)
 - Open Food Facts / TBCA

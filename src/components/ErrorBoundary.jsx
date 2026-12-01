@@ -1,7 +1,8 @@
 import { Component } from 'react';
 import { reportError } from '../lib/monitoring.js';
 
-const RELOAD_FLAG = 'nutrix-chunk-reload';
+const RELOAD_KEY = 'nutrix-chunk-reload-at';
+const RELOAD_WINDOW_MS = 10_000;
 
 // Depois de um deploy, abas abertas podem pedir arquivos JS que não existem mais.
 const isChunkLoadError = (error) => /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk/i.test(String(error?.message || ''));
@@ -22,10 +23,15 @@ export default class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     if (isChunkLoadError(error)) {
-      // Recarrega uma vez para pegar a versão nova do app.
-      let alreadyTried = false;
-      try { alreadyTried = sessionStorage.getItem(RELOAD_FLAG) === '1'; sessionStorage.setItem(RELOAD_FLAG, '1'); } catch {}
-      if (!alreadyTried) { window.location.reload(); return; }
+      // Recarrega sozinho para pegar a versão nova, no máximo uma vez a cada 10 s
+      // (evita loop se o arquivo continuar faltando).
+      let last = 0;
+      try { last = Number(sessionStorage.getItem(RELOAD_KEY)) || 0; } catch {}
+      if (Date.now() - last > RELOAD_WINDOW_MS) {
+        try { sessionStorage.setItem(RELOAD_KEY, String(Date.now())); } catch {}
+        window.location.reload();
+        return;
+      }
     }
     reportError(error, { componentStack: info?.componentStack, area: this.props.area || 'app' });
   }
@@ -49,7 +55,7 @@ export default class ErrorBoundary extends Component {
               : 'Seus dados estão salvos. Tente de novo ou volte para o início.'}
           </p>
           <div className="error-actions">
-            <button type="button" className="btn primary" onClick={() => { try { sessionStorage.removeItem(RELOAD_FLAG); } catch {} window.location.reload(); }}>Recarregar</button>
+            <button type="button" className="btn primary" onClick={() => window.location.reload()}>Recarregar</button>
             {!chunk && <a className="btn" href="/">Ir para o início</a>}
           </div>
           {import.meta.env.DEV && <pre className="error-detail">{String(error?.stack || error)}</pre>}

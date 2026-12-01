@@ -8,8 +8,6 @@ import { initMonitoring, reportError } from './lib/monitoring.js';
 initMonitoring();
 window.addEventListener('error', (event) => { if (event.error) reportError(event.error, { source: 'window.error' }); });
 window.addEventListener('unhandledrejection', (event) => reportError(event.reason, { source: 'unhandledrejection' }));
-// Carregou sem erro de chunk: libera nova tentativa de recarregar no futuro.
-window.addEventListener('load', () => { try { sessionStorage.removeItem('nutrix-chunk-reload'); } catch {} });
 
 // Service worker só em produção (no dev atrapalharia o hot reload).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
