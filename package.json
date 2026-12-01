@@ -8,9 +8,11 @@
   },
   "scripts": {
     "dev": "vite",
+    "build": "vite build",
     "build:tbca": "node scripts/build-tbca.mjs",
-    "build": "npm run build:tbca && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
@@ -20,6 +22,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.8"
+    "vite": "^5.4.8",
+    "vitest": "^2.1.9"
   }
 }

@@ -25,6 +25,17 @@ npm install
 npm run dev
 ```
 
+Testes (Vitest) e build:
+
+```bash
+npm test
+npm run build
+```
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda os dois a cada push no `master` e em pull requests.
+
+A base TBCA (`public/tbca.json`, com kcal e macros por 100 g) já vem commitada. Para atualizá-la, rode `npm run build:tbca` e faça commit do arquivo gerado. O build não baixa mais nada da internet.
+
 ### 2. Supabase
 
 Configure no `.env` do front:
@@ -114,28 +125,24 @@ Essas estimativas são um ponto de partida e não substituem avaliação profiss
 
 ```text
 calorias-diarias/
-├── api/
+├── api/                  # funções serverless (Vercel)
 │   ├── admin.js
-│   └── gemini.js
-├── supabase/
-│   └── migrations/
-│       └── 20260814_goals_admin.sql
+│   ├── food-image.js     # IA: foto do prato
+│   ├── gemini.js         # IA: busca, texto livre, insight, import de treino
+│   ├── keep-alive.js     # cron diário
+│   └── meal-suggestions.js
+├── server/               # código compartilhado das funções
+│   ├── gemini-rest.js    # chamada ao Gemini com fallback de modelos
+│   └── http.js           # auth, cota de IA, validações
 ├── src/
 │   ├── components/
-│   │   ├── GoalSetup.jsx
-│   │   └── ...
 │   ├── contexts/
-│   │   └── AuthContext.jsx
-│   ├── lib/
-│   │   ├── calculations.js
-│   │   └── supabase.js
-│   ├── pages/
-│   │   ├── AdminPage.jsx
-│   │   ├── GoalPage.jsx
-│   │   └── Dashboard.jsx
-│   ├── professional.css
-│   └── styles.css
-└── ...
+│   ├── lib/              # regras puras (cálculos, macros, streaks, parser de treino) + Supabase
+│   ├── pages/            # Dashboard, Goal, Treinos, Sugestões, Admin
+│   └── styles/
+├── supabase/migrations/
+├── tests/                # Vitest
+└── public/tbca.json
 ```
 
 ## 🛠 Stack

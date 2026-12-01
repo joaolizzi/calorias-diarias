@@ -121,6 +121,7 @@ function ImportWorkoutModal({ catalog, onImport, onClose }) {
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [importImage, setImportImage] = useState(null);
 
   const resizeImage = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -148,13 +149,13 @@ function ImportWorkoutModal({ catalog, onImport, onClose }) {
     setFileName(file.name);
     setError('');
     if (file.type.startsWith('image/')) {
-      try { setText(''); const image = await resizeImage(file); window.__nutrixWorkoutImportImage = image; } catch (e) { setError(e.message); }
+      try { setText(''); setImportImage(await resizeImage(file)); } catch (e) { setImportImage(null); setError(e.message); }
       return;
     }
     try {
       const content = await file.text();
       setText(prepareWorkoutText(content));
-      window.__nutrixWorkoutImportImage = null;
+      setImportImage(null);
     } catch { setError('Não foi possível ler o arquivo. Use TXT ou JSON.'); }
   };
 
@@ -162,7 +163,7 @@ function ImportWorkoutModal({ catalog, onImport, onClose }) {
     setBusy(true); setError('');
     try {
       // Texto no formato "SEGUNDA - PUSH / 1. Exercício - 3 x 8-12" é lido direto, sem IA.
-      if (!window.__nutrixWorkoutImportImage) {
+      if (!importImage) {
         const local = parseWorkoutText(text);
         if (local) { onImport(local, catalog); return; }
       }
@@ -170,7 +171,7 @@ function ImportWorkoutModal({ catalog, onImport, onClose }) {
       const token = sessionData?.session?.access_token;
       if (!token) throw new Error('Sessão expirada. Entre novamente no aplicativo.');
       const body = { intent: 'workout_import', text: prepareWorkoutText(text) };
-      if (window.__nutrixWorkoutImportImage) body.image = window.__nutrixWorkoutImportImage;
+      if (importImage) body.image = importImage;
       const response = await fetch('/api/gemini', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Não foi possível interpretar o treino.');
@@ -191,12 +192,12 @@ function ImportWorkoutModal({ catalog, onImport, onClose }) {
       </label>
       <div className="field">
         <label htmlFor="imp-text">Ou cole o treino</label>
-        <textarea id="imp-text" className="import-textarea" rows={8} placeholder={`Exemplo:\nSEGUNDA — Push A\nVoador 3x10\nSupino inclinado máquina 3x8-12\nTríceps máquina 3x10 — descanso 90s\n\nTERÇA — Pull A\nPuxada alta 3x10`} value={text} onChange={(e) => { setText(e.target.value); window.__nutrixWorkoutImportImage = null; }} />
+        <textarea id="imp-text" className="import-textarea" rows={8} placeholder={`Exemplo:\nSEGUNDA — Push A\nVoador 3x10\nSupino inclinado máquina 3x8-12\nTríceps máquina 3x10 — descanso 90s\n\nTERÇA — Pull A\nPuxada alta 3x10`} value={text} onChange={(e) => { setText(e.target.value); setImportImage(null); }} />
       </div>
       {error && <div className="err" role="alert">{error}</div>}
       <div className="actions">
         <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancelar</button>
-        <button type="button" className="btn primary" onClick={submit} disabled={busy || (!text.trim() && !window.__nutrixWorkoutImportImage)}>{busy ? 'Lendo treino…' : 'Importar e organizar'}</button>
+        <button type="button" className="btn primary" onClick={submit} disabled={busy || (!text.trim() && !importImage)}>{busy ? 'Lendo treino…' : 'Importar e organizar'}</button>
       </div>
     </Modal>
   );
