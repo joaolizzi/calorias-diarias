@@ -50,17 +50,37 @@ GEMINI_MODEL=gemini-1.5-flash
 
 ### 3. Banco de dados
 
-Rode primeiro o SQL original do projeto para criar `profiles`, `water_entries` e `food_entries`. Depois execute:
+Rode primeiro o SQL original do projeto para criar `profiles`, `water_entries` e `food_entries`. Depois execute, nesta ordem, no SQL Editor do Supabase:
 
 ```text
-supabase/migrations/20260814_goals_admin.sql
+supabase/migrations/20260814_goals_admin.sql      # campos do Goal + índices do admin
+supabase/migrations/20260817_workout_plans.sql    # plano semanal de treino
+supabase/migrations/20260901_ai_food_history.sql  # histórico das descrições com IA
+supabase/migrations/20260923_macros.sql           # metas e registros de macros
+supabase/migrations/20261201_base_rls.sql         # garante RLS nas tabelas base
+supabase/migrations/20261201_ai_usage.sql         # cota diária de IA por usuário
 ```
 
-Essa migração adiciona os campos do Goal, a flag de onboarding e índices usados no painel administrativo.
+Todas são idempotentes (podem ser rodadas de novo sem problema).
 
 ### 4. Vercel
 
 Cadastre no projeto da Vercel as mesmas variáveis de ambiente do `.env`, incluindo obrigatoriamente `SUPABASE_SERVICE_ROLE_KEY` e `ADMIN_EMAIL` para o painel administrativo.
+
+Opcionais:
+
+- `AI_DAILY_LIMIT` (padrão 150) e `AI_DAILY_LIMIT_ANON` (padrão 15): usos de IA por dia, por usuário e por visitante anônimo.
+- `CRON_SECRET`: quando definido, só o cron da Vercel consegue chamar `/api/keep-alive`.
+
+## 🤖 Cota de IA
+
+Todas as rotas de IA (`/api/gemini`, `/api/food-image`, `/api/meal-suggestions`) passam por `server/http.js`:
+
+1. valida o JWT do Supabase;
+2. aplica um freio por minuto em memória (contra rajadas);
+3. consome a cota diária no banco via `consume_ai_quota()`, que é atômica e não pode ser alterada pelo usuário.
+
+Se a migração `20261201_ai_usage.sql` ainda não tiver sido aplicada, o app continua funcionando e só registra um aviso no log.
 
 ## 🎯 Fluxo do Goal
 
@@ -74,7 +94,7 @@ Depois do onboarding, o menu principal apresenta:
 
 ## 🔐 Segurança do Admin
 
-O menu do admin é exibido no front apenas para `VITE_ADMIN_EMAIL`, mas a proteção real acontece em `api/admin.js`: o servidor valida o JWT do Supabase, compara o e-mail com `ADMIN_EMAIL` e só então usa `SUPABASE_SERVICE_ROLE_KEY` para ler a visão agregada dos usuários.
+O menu do admin é exibido no front apenas para `VITE_ADMIN_EMAIL`, mas a proteção real acontece em `api/admin.js`: o servidor valida o JWT do Supabase e só libera quem tem `app_metadata.role = 'admin'` ou o e-mail de `ADMIN_EMAIL` **confirmado**. Só então usa `SUPABASE_SERVICE_ROLE_KEY` para ler a visão agregada dos usuários.
 
 Assim, um usuário comum não consegue obter os dados administrativos apenas alterando a interface do navegador.
 
@@ -123,9 +143,9 @@ calorias-diarias/
 - React 18 + Vite 5
 - React Router 6
 - Supabase JS 2
-- Gemini via SDK oficial
+- Gemini via API REST (com fallback entre modelos)
 - Open Food Facts / TBCA
-- Chart.js
+- Gráficos próprios em SVG
 
 ## 📜 Licença
 

@@ -8,6 +8,12 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Método não permitido' });
   }
 
+  // Se CRON_SECRET estiver definido na Vercel, só o cron (que envia esse segredo) pode chamar.
+  const cronSecret = process.env.CRON_SECRET;
+  if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
+    return res.status(401).json({ ok: false, error: 'Não autorizado' });
+  }
+
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     return res.status(500).json({ ok: false, error: 'Supabase não configurado no servidor' });
   }
@@ -35,7 +41,7 @@ export default async function handler(req, res) {
     console.error('[keep-alive] error', error);
     return res.status(500).json({
       ok: false,
-      error: error?.message || 'Falha ao acessar o Supabase',
+      error: 'Falha ao acessar o Supabase',
     });
   }
 }

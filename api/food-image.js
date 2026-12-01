@@ -1,51 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
 import { generateGemini } from '../server/gemini-rest.js';
-
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
-const MAX_BASE64_CHARS = 11_000_000;
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 10;
-const rateBucket = new Map();
-
-function send(res, status, body) { return res.status(status).json(body); }
-
-async function authenticate(req) {
-  const auth = req.headers.authorization || '';
-  const match = auth.match(/^Bearer\s+(.+)$/i);
-  if (!match) return { error: 'Token ausente' };
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { error: 'Servidor sem Supabase configurado' };
-  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    realtime: { enabled: false },
-  });
-  const { data, error } = await sb.auth.getUser(match[1].trim());
-  if (error || !data?.user) return { error: 'Sessão inválida' };
-  return { user: data.user };
-}
-
-function rateLimit(userId) {
-  const now = Date.now();
-  const entries = (rateBucket.get(userId) || []).filter((time) => now - time < RATE_WINDOW_MS);
-  if (entries.length >= RATE_MAX) return false;
-  entries.push(now);
-  rateBucket.set(userId, entries);
-  return true;
-}
-
-function extractJson(text) {
-  if (!text) return null;
-  const value = String(text).trim();
-  try { return JSON.parse(value); } catch {}
-  const block = value.match(/```(?:json)?\s*([\s\S]+?)\s*```/i);
-  if (block) { try { return JSON.parse(block[1]); } catch {} }
-  const first = value.indexOf('{');
-  const last = value.lastIndexOf('}');
-  if (first >= 0 && last > first) {
-    try { return JSON.parse(value.slice(first, last + 1)); } catch {}
-  }
-  return null;
-}
+import { send, authenticate, consumeAiQuota, extractJson, aiErrorResponse, validateImagePart } from '../server/http.js';
 
 function number(value, min, max, fallback = null) {
   const n = Number(value);
@@ -85,25 +39,25 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'Método não permitido' });
 
   const auth = await authenticate(req);
-  if (auth.error) return send(res, 401, { ok: false, error: auth.error });
-  if (!rateLimit(auth.user.id)) return send(res, 429, { ok: false, error: 'Muitas análises; tente novamente em alguns segundos' });
+  if (auth.error) return send(res, auth.status, { ok: false, error: auth.error });
 
-  const image = req.body?.image;
   const meal = String(req.body?.meal || 'snack');
   if (!['breakfast', 'lunch', 'dinner', 'snack'].includes(meal)) return send(res, 400, { ok: false, error: 'Refeição inválida' });
-  if (typeof image !== 'string' || !image.startsWith('data:image/')) return send(res, 400, { ok: false, error: 'Imagem inválida' });
-  if (image.length > MAX_BASE64_CHARS) return send(res, 413, { ok: false, error: 'Imagem muito grande' });
 
-  const match = image.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
-  if (!match) return send(res, 400, { ok: false, error: 'Formato de imagem não suportado' });
+  const dataUrl = req.body?.image;
+  const match = typeof dataUrl === 'string' && dataUrl.match(/^data:(image\/[a-z]+);base64,(.+)$/i);
+  if (!match) return send(res, 400, { ok: false, error: 'Imagem inválida' });
+  const image = validateImagePart({ mimeType: match[1], data: match[2] });
+  if (image.error) return send(res, image.status || 400, { ok: false, error: image.error });
 
-  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const blocked = await consumeAiQuota(auth, { burstKey: 'food-image', burstMax: 10 });
+  if (blocked) return send(res, blocked.status, { ok: false, error: blocked.error });
 
   try {
     const result = await generateGemini({
       parts: [
         { text: promptFor(meal) },
-        { inlineData: { mimeType, data: match[2] } },
+        { inlineData: { mimeType: image.mimeType, data: image.data } },
       ],
       timeoutMs: 30_000,
       temperature: 0.1,
@@ -113,16 +67,8 @@ export default async function handler(req, res) {
     if (!items.length) return send(res, 502, { ok: false, error: 'Não consegui identificar alimentos visíveis na imagem' });
     return send(res, 200, { ok: true, data: items, model: result.model });
   } catch (error) {
-    const technicalMessage = error?.message || 'Falha ao analisar imagem';
-    const publicMessage = error?.publicMessage || technicalMessage;
-    const status = error?.code === 'AI_TEMPORARILY_UNAVAILABLE'
-      ? 503
-      : error?.status === 429
-        ? 429
-        : error?.status === 500
-          ? 500
-          : 502;
-    console.error(`[food-image] user=${auth.user.id} status=${status} ${technicalMessage}`);
-    return send(res, status, { ok: false, error: publicMessage });
+    const { status, error: message } = aiErrorResponse(error, 'Falha ao analisar a imagem. Tente novamente.');
+    console.error(`[food-image] user=${auth.user.id} status=${status} ${error?.message || ''}`);
+    return send(res, status, { ok: false, error: message });
   }
 }

@@ -1,50 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
 import { generateGemini } from '../server/gemini-rest.js';
+import { send, authenticate, consumeAiQuota, extractJson, aiErrorResponse, validateImagePart } from '../server/http.js';
 
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 30;
-const rateBucket = new Map();
-
-function send(res, status, body) { return res.status(status).json(body); }
-
-async function authenticate(req) {
-  const auth = req.headers.authorization || '';
-  const match = auth.match(/^Bearer\s+(.+)$/i);
-  if (!match) return { error: 'Token ausente' };
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { error: 'Servidor sem Supabase configurado' };
-  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    realtime: { enabled: false },
-  });
-  const { data, error } = await sb.auth.getUser(match[1].trim());
-  if (error || !data?.user) return { error: 'Sessão inválida' };
-  return { user: data.user };
-}
-
-function rateLimit(key) {
-  const now = Date.now();
-  const entries = (rateBucket.get(key) || []).filter((time) => now - time < RATE_WINDOW_MS);
-  if (entries.length >= RATE_MAX) return false;
-  entries.push(now);
-  rateBucket.set(key, entries);
-  return true;
-}
-
-function extractJson(text) {
-  if (!text) return null;
-  const value = String(text).trim();
-  try { return JSON.parse(value); } catch {}
-  const block = value.match(/```(?:json)?\s*([\s\S]+?)\s*```/i);
-  if (block) { try { return JSON.parse(block[1]); } catch {} }
-  const first = value.indexOf('{');
-  const last = value.lastIndexOf('}');
-  if (first >= 0 && last > first) {
-    try { return JSON.parse(value.slice(first, last + 1)); } catch {}
-  }
-  return null;
-}
+// Limites de tamanho das entradas enviadas ao prompt.
+const MAX_SEARCH_CHARS = 200;
+const MAX_PARSE_CHARS = 1_000;
+const MAX_WORKOUT_CHARS = 8_000;
+const MAX_SUMMARY_CHARS = 1_500;
 
 const clamp = (value, min, max, fallback = null) => {
   const n = Number(value);
@@ -70,7 +31,13 @@ function promptParse(query, meal) {
 }
 
 function promptInsight(payload) {
-  const { day, kcalConsumed, kcalGoal, waterConsumed, waterGoal, mealSummary } = payload || {};
+  const p = payload || {};
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(p.day)) ? p.day : 'hoje';
+  const kcalConsumed = integer(p.kcalConsumed, 0, 20_000, 0);
+  const kcalGoal = integer(p.kcalGoal, 0, 10_000, 0);
+  const waterConsumed = integer(p.waterConsumed, 0, 20_000, 0);
+  const waterGoal = integer(p.waterGoal, 0, 10_000, 0);
+  const mealSummary = String(p.mealSummary || '').trim().slice(0, MAX_SUMMARY_CHARS);
   return `Gere um insight nutricional curto, útil e não alarmista em pt-BR. Retorne SOMENTE JSON válido {"title":string,"body":string}. Não faça diagnóstico médico. Dia: ${day}. Calorias: ${kcalConsumed}/${kcalGoal}. Água: ${waterConsumed}/${waterGoal} ml. Refeições: ${mealSummary || 'sem registros'}.`;
 }
 
@@ -174,11 +141,10 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'Método não permitido' });
 
   const auth = await authenticate(req);
-  if (auth.error) return send(res, 401, { ok: false, error: auth.error });
+  if (auth.error) return send(res, auth.status, { ok: false, error: auth.error });
 
   const intent = String(req.body?.intent || '').trim();
   if (!['search', 'parse', 'insight', 'workout_import'].includes(intent)) return send(res, 400, { ok: false, error: 'Intent inválido' });
-  if (!rateLimit(`${auth.user.id}:${intent}`)) return send(res, 429, { ok: false, error: 'Muitas requisições; tente novamente em alguns segundos' });
 
   let prompt;
   let defaultMeal = 'snack';
@@ -187,24 +153,32 @@ export default async function handler(req, res) {
   if (intent === 'search') {
     const query = String(req.body?.q || '').trim();
     if (query.length < 2) return send(res, 400, { ok: false, error: 'Busca muito curta' });
+    if (query.length > MAX_SEARCH_CHARS) return send(res, 400, { ok: false, error: 'Busca muito longa' });
     prompt = promptSearch(query);
   } else if (intent === 'parse') {
     const query = String(req.body?.q || '').trim();
     if (query.length < 3) return send(res, 400, { ok: false, error: 'Descrição muito curta' });
+    if (query.length > MAX_PARSE_CHARS) return send(res, 400, { ok: false, error: `Descrição muito longa (máx. ${MAX_PARSE_CHARS} caracteres)` });
     defaultMeal = ['breakfast', 'lunch', 'dinner', 'snack'].includes(req.body?.meal) ? req.body.meal : 'snack';
     prompt = promptParse(query, defaultMeal);
   } else if (intent === 'insight') {
-    prompt = promptInsight(req.body?.payload || {});
+    prompt = promptInsight(req.body?.payload);
   } else {
     const text = String(req.body?.text || '').trim();
-    const image = req.body?.image;
-    if (!text && !image) return send(res, 400, { ok: false, error: 'Envie texto ou imagem do treino' });
+    const rawImage = req.body?.image;
+    if (!text && !rawImage) return send(res, 400, { ok: false, error: 'Envie texto ou imagem do treino' });
+    if (text.length > MAX_WORKOUT_CHARS) return send(res, 400, { ok: false, error: `Treino muito longo (máx. ${MAX_WORKOUT_CHARS} caracteres)` });
     prompt = promptWorkout(text || 'O treino está na imagem enviada.');
-    parts = image ? [
-      { text: prompt },
-      { inlineData: { mimeType: String(image?.mimeType || 'image/jpeg'), data: String(image?.data || '') } },
-    ] : [{ text: prompt }];
+    parts = [{ text: prompt }];
+    if (rawImage) {
+      const image = validateImagePart(rawImage);
+      if (image.error) return send(res, image.status || 400, { ok: false, error: image.error });
+      parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
+    }
   }
+
+  const blocked = await consumeAiQuota(auth, { burstKey: intent, burstMax: 30 });
+  if (blocked) return send(res, blocked.status, { ok: false, error: blocked.error });
 
   try {
     const result = await generateGemini({ parts: parts || [{ text: prompt }], timeoutMs: 25_000, temperature: 0.1 });
@@ -223,16 +197,8 @@ export default async function handler(req, res) {
 
     return send(res, 200, { ok: true, data, model: result.model });
   } catch (error) {
-    const technicalMessage = error?.message || 'Falha na IA';
-    const publicMessage = error?.publicMessage || technicalMessage;
-    const status = error?.code === 'AI_TEMPORARILY_UNAVAILABLE'
-      ? 503
-      : error?.status === 429
-        ? 429
-        : error?.status === 500
-          ? 500
-          : 502;
-    console.error(`[gemini] intent=${intent} user=${auth.user.id} status=${status} ${technicalMessage}`);
-    return send(res, status, { ok: false, error: publicMessage });
+    const { status, error: message } = aiErrorResponse(error, 'Falha na IA. Tente novamente.');
+    console.error(`[gemini] intent=${intent} user=${auth.user.id} status=${status} ${error?.message || ''}`);
+    return send(res, status, { ok: false, error: message });
   }
 }
